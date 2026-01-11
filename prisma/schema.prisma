@@ -1,0 +1,668 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id                String  @id @default(cuid()) @map("_id")
+  userId            String  @map("user_id")
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid()) @map("_id")
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id")
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model User {
+  id                     String              @id @default(cuid()) @map("_id")
+  name                   String
+  email                  String              @unique
+  emailVerified          DateTime?           @map("email_verified")
+  image                  String?
+  isAddedToEmailList     Boolean?
+  accounts               Account[]
+  sessions               Session[]
+  comments               Comment[]
+  lastActiveAt           DateTime?           @updatedAt // Track user activity
+  analyticsEvents        AnalyticsEvent[]
+  submittedPosts         SubmittedPost[]
+  posts                  Post[]
+  receiveCompanyReports  Boolean             @default(false)
+  emailLogs              EmailLog[]
+  createdAt              DateTime            @default(now())
+
+  companyId String?  @db.ObjectId
+  @@map("users")
+}
+
+model EmailLog {
+  id                  String   @id @default(cuid()) @map("_id")
+  userId              String
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email               String
+
+  templateId          String
+  placeholderData     String
+  emailType           String?
+
+  // image info
+  imageBucketUrl      String                     
+  base64SizeBytes     Int?                       
+  originalFileName    String?
+  contentType         String?
+
+  emailMessageId      String?
+  emailResponse       String?
+
+  status              EmailStatus @default(SENT)
+  error               String?
+
+  sentAt              DateTime   @default(now())
+
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  @@map("email_logs")
+}
+
+enum EmailStatus {
+  SENT
+  FAILED
+  QUEUED
+  PENDING
+}
+
+model VerificationToken {
+  identifier String   @id @map("_id")
+  token      String
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model EntityMetadata {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  createdAt   DateTime @default(now())
+
+  // Which entity this metadata belongs to
+  entityType  String   // e.g. "company", "job", "post", "product"
+  entityId    String   // matches the entity's ID (Company.id, Job.id, etc.)
+  slug String?
+
+  // Core request info
+  ipAddress   String?   // anonymize/hash later if needed
+  userAgent   String?
+  referrer    String?
+  url         String?
+  country String?
+  region  String?
+  city    String?
+
+  // Derived metadata
+  deviceType  String?   // mobile / desktop / tablet
+  browser     String?   // Chrome, Safari, etc.
+  os          String?   // macOS, Windows, iOS, Android
+
+  // Classification flags
+  isBot       Boolean   @default(false)
+  isAI        Boolean   @default(false)
+
+  // Free-text source classification
+  source      String?   // newsletter, organic_search, social, ai, bot, direct
+  agentName   String?   // e.g. "ChatGPT", "Claude", "Googlebot", "LinkedInBot"
+
+  // Marketing/extra catch-all
+  extra       Json?     // e.g. { utm_source: "...", utm_medium: "...", geo: {...} }
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@index([isBot])
+  @@index([isAI])
+}
+
+model AnalyticsEvent {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  eventType String // PAGE_VIEW, COMPANY_VIEW, etc.
+  createdAt DateTime @default(now())
+
+  // Identity tracking
+  visitorId String
+  userId    String?
+  email     String?
+  slug      String?
+  name      String?
+  authProvider String? // "google" or "linkedin" when logged in
+
+  // Traffic source
+  referrerType   String? // DIRECT, ORGANIC_SEARCH, etc.
+  referrerDomain String?
+  referrerPath   String?
+  source         String? // UTM source
+  medium         String? // UTM medium
+  campaignId     String? // UTM campaign
+  term           String? // UTM term
+  content        String? // UTM content
+  tid            String? // Tracking ID
+
+  // Geo location
+  ip      String?
+  country String?
+  region  String?
+  city    String?
+
+  // Device info
+  deviceType String? // MOBILE/DESKTOP/TABLET
+  os         String?
+  browser    String?
+  userAgent  String?
+  agentName  String?
+  isBot      Boolean? @default(false)
+  isAI       Boolean? @default(false)
+
+  // Interaction
+  url         String
+  duration    Int?
+  scrollDepth Int?
+
+  // Entity IDs
+  companyId String? @db.ObjectId
+  postId    String? @db.ObjectId
+  courseId  String? @db.ObjectId
+  eventId   String? @db.ObjectId
+  jobId     String? @db.ObjectId
+
+  // Relationships
+  post    Post?    @relation(fields: [postId], references: [id])
+  event   Event?   @relation(fields: [eventId], references: [id])
+  user    User?    @relation(fields: [userId], references: [id])
+
+  // Flexible
+  extra Json?
+
+  @@index([visitorId])
+  @@index([companyId])
+  @@index([eventType])
+  @@index([createdAt])
+  @@index([referrerType])
+  @@index([slug])
+  @@index([email])
+}
+
+model ContactSubmission {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  email       String
+  phone       String?
+  query       String
+  ip          String
+  userAgent   String
+  isResolved  Boolean  @default(false)
+  country     String?
+  countryCode String?
+  region      String?
+  regionName  String?
+  city        String?
+  zip         String?
+  lat         Float?
+  lon         Float?
+  timezone    String?
+  isp         String?
+  org         String?
+  as          String?
+  createdAt   DateTime @default(now())
+}
+
+model NewsletterSignup {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  email       String   @unique
+  ip          String   @unique
+  userAgent   String
+  isResolved  Boolean  @default(false)
+  country     String?
+  countryCode String?
+  region      String?
+  regionName  String?
+  city        String?
+  zip         String?
+  lat         Float?
+  lon         Float?
+  timezone    String?
+  isp         String?
+  org         String?
+  as          String?
+  createdAt   DateTime @default(now())
+}
+
+model MarketplaceQuerySubmission {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  name            String
+  designation     String?
+  email           String
+  phone           String?
+  requirements    String
+  senderCompany   String
+  companyName     String
+  companyId       String?   @db.ObjectId
+  companySlug     String
+  ip              String
+  userAgent       String
+  country         String?
+  countryCode     String?
+  region          String?
+  regionName      String?
+  city            String?
+  zip             String?
+  lat             Float?
+  lon             Float?
+  timezone        String?
+  isp             String?
+  org             String?
+  as              String?
+  forwardingError Boolean
+  feedback        String?
+  message         String?
+  createdAt       DateTime @default(now())
+}
+
+model AdminUser {
+  id                String              @id @default(auto()) @map("_id") @db.ObjectId
+  email             String              @unique
+  name              String
+  username          String              @unique
+  password          String
+  isAdmin           Boolean
+  img               String?
+  isDeleted         Boolean?
+  isSuperAdmin      Boolean
+  createdAt         DateTime            @default(now())
+  createdBy         String?
+  Post              Post[]
+  Category          Category[]
+  Event             Event[]
+  submittedPost       SubmittedPost[]
+}
+
+model Category {
+  id        String         @id @default(auto()) @map("_id") @db.ObjectId
+  createdAt DateTime       @default(now())
+  slug      String         @unique
+  title     String
+  img       String?
+  username  String
+  user      AdminUser           @relation(fields: [username], references: [username])
+  
+  submittedPosts SubmittedPostCategory[]
+  posts     PostCategory[]
+  banners   BannerCategory[]
+  updatedAt DateTime       @updatedAt
+}
+
+model Post {
+  id            String         @id @default(auto()) @map("_id") @db.ObjectId
+  createdAt     DateTime       @default(now())
+  slug          String         @unique
+  title         String
+  desc          String
+  img           String?
+  overview      String?
+  views         Int            @default(0)
+  username      String
+  isDeleted     Boolean?      @default(false)
+  postedBy      String?
+  lastUpdatedBy String?
+  updatedAt     DateTime       @updatedAt
+  isExternal    Boolean?
+  showAds       Boolean?
+  maxAds        Int?
+
+  isThoughtLeadershipPiece Boolean?  @default(false) //new
+  externalProfile externalProfile?   //new
+
+
+  user          AdminUser           @relation(fields: [username], references: [username])
+  categories    PostCategory[]
+  comments      Comment[]
+  
+  analyticsEvents       AnalyticsEvent[]
+
+  submittedPost   SubmittedPost[]
+  
+  externalUserName String?
+  externalUser    User?  @relation(fields: [externalUserName], references: [id])
+
+  @@index([isDeleted])
+  @@index([createdAt])
+  @@index([isDeleted, createdAt])
+}
+
+model externalProfile{
+  id            String      @id @default(auto()) @map("_id") @db.ObjectId
+  post         Post?    @relation(fields: [postId], references: [id])
+  postId       String?  @unique @db.ObjectId
+  name String
+  desc String
+  imgUrl String
+  designation String?
+  company String?
+  linkedIn String?
+}
+
+model SubmittedPost {
+  id            String      @id @default(auto()) @map("_id") @db.ObjectId
+  
+  slug          String?
+  title         String
+  desc          String
+  img           String?
+  overview      String?
+  agreement     Boolean     
+  // Relations
+  lastUpdatedBy String?
+  adminUser     AdminUser?  @relation(fields: [lastUpdatedBy], references: [username])
+
+  userEmail    String     
+  user          User       @relation(fields: [userEmail], references: [email])
+  
+  publishedPostId String?    @db.ObjectId
+  post          Post?        @relation(fields: [publishedPostId], references: [id])
+  
+  categories    SubmittedPostCategory[]
+  //data
+  ip                  String
+  userAgent           String
+  userCountry         String?
+  countryCode         String?
+  region              String?
+  regionName          String?
+  userCity            String?
+  zip                 String?
+  lat                 Float?
+  lon                 Float?
+  timezone            String?
+  isp                 String?
+  org                 String?
+  as                  String?
+
+   //Status
+  status        SubmissionStatus @default(PENDING) // Enum: PENDING, APPROVED, REJECTED
+  feedback      String?
+
+
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+enum SubmissionStatus {
+  PENDING
+  FEEDBACK
+  APPROVED
+  REJECTED
+}
+
+model SubmittedPostCategory {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  submittedPostId     String   @db.ObjectId
+  categoryId String   @db.ObjectId
+  submittedPost       SubmittedPost     @relation(fields: [submittedPostId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  @@index([categoryId])
+  @@index([submittedPostId])
+  @@unique([submittedPostId, categoryId])
+}
+
+model PostCategory {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  postId     String   @db.ObjectId
+  categoryId String   @db.ObjectId
+  post       Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  @@index([categoryId])
+  @@index([postId])
+  @@unique([postId, categoryId])
+}
+
+model Comment {
+ id           String         @id @default(auto()) @map("_id") @db.ObjectId
+ desc         String
+ userEmail    String 
+ user         User           @relation(fields: [userEmail], references: [email])
+ postSlug     String
+ post         Post           @relation(fields: [postSlug], references: [slug])
+ createdAt     DateTime       @default(now())
+}
+
+model Event {
+  id              String           @id @default(auto()) @map("_id") @db.ObjectId
+  createdAt       DateTime         @default(now())
+  slug            String           @unique
+  name            String
+  desc            String
+  img             String?
+  link            String
+  location        String?
+  startDate       DateTime
+  endDate         DateTime?
+  views           Int              @default(0)
+  organizedBy     String?
+  isFeatured      Boolean
+  isPaid          Boolean
+  updatedAt       DateTime         @updatedAt
+  country         String
+  analyticsEvents AnalyticsEvent[]
+  eventCountry    EventCountry     @relation(fields: [country], references: [name])
+  username        String
+  user            AdminUser        @relation(fields: [username], references: [username])
+}
+
+model EventCountry {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  createdAt DateTime @default(now())
+  name      String   @unique
+  Event     Event[]
+}
+
+// ---------- ENUMS ----------
+enum AdType {
+  BANNER      // hero/top or full-width blocks
+  SIDEBAR     // side columns
+  INLINE      // in-feed / between sections
+  POPUP
+  VIDEO
+  SPONSORED
+}
+
+enum Placement {         // used only in BannerLog for analytics
+  TOP_BANNER
+  INLINE_BANNER
+  SIDEBAR_A
+  SIDEBAR_B
+  SIDEBAR_C
+}
+
+enum BannerEventType {
+  IMPRESSION
+  CLICK
+}
+
+enum DeviceType {
+  DESKTOP
+  TABLET
+  MOBILE
+  UNKNOWN
+}
+
+model Banner {
+  id             String     @id @default(auto()) @map("_id") @db.ObjectId
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  title          String
+  description    String?
+  imageUrl       String
+  redirectUrl    String
+  label          String?          // "Advertisement" | "Sponsored"
+
+  isActive       Boolean    @default(true)
+  adType         AdType     @default(BANNER)
+
+  geos           BannerGeo[]
+  categories     BannerCategory[]  
+  bannerFeedbacks BannerFeedback[]
+
+  // Campaign & control
+  campaignName   String?
+  advertiserName String?
+  startDate      DateTime?
+  endDate        DateTime?
+  priorityWeight Int         @default(1)   // selector multiplies by tier
+
+  // Counters (best-effort; source of truth is BannerLog)
+  impressions    Int         @default(0)
+  clicks         Int         @default(0)
+  lastServedAt   DateTime?
+
+  // Audit
+  createdBy      String?
+  updatedBy      String?
+
+  // Relations
+  logs           BannerLog[]
+
+  @@index([isActive])
+  @@index([campaignName])
+  @@index([adType])
+  @@index([priorityWeight])
+}
+
+model BannerGeo {
+  id        String  @id @default(auto()) @map("_id") @db.ObjectId
+  bannerId  String  @db.ObjectId
+
+  country   String?
+  region    String?
+  city      String?
+
+  banner    Banner  @relation(fields: [bannerId], references: [id], onDelete: Cascade)
+
+  @@index([bannerId])
+  @@index([country])
+  @@index([region])
+  @@index([city])
+}
+
+model BannerCategory {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  bannerId    String    @db.ObjectId
+  categoryId  String    @db.ObjectId
+
+  banner      Banner    @relation(fields: [bannerId], references: [id])
+  category    Category?  @relation(fields: [categoryId], references: [id])
+
+  @@unique([bannerId, categoryId])
+  @@index([bannerId])
+  @@index([categoryId])
+}
+
+model BannerLog {
+  id            String          @id @default(auto()) @map("_id") @db.ObjectId
+  bannerId      String          @db.ObjectId
+  servedAt      DateTime        @default(now())
+  eventType     BannerEventType @default(IMPRESSION)
+
+  // Slot on homepage (analytics only)
+  placement     Placement?
+
+  // Trace & client
+  requestId     String?
+  clientId      String?
+
+  // User/session & environment
+  userId        String?
+  sessionId     String?
+  ip            String?
+  userAgent     String?
+  deviceType    DeviceType?     @default(UNKNOWN)
+
+  // Geo snapshot at serve time
+  country       String?
+  region        String?
+  city          String?
+
+  // Context
+  pageSlug      String?
+  referrerUrl   String?
+
+  // Decision/debug
+  decisionTier  String?         // "geo+category" | "geo_or_category" | "global"
+  decisionScore Float?
+
+  banner        Banner          @relation(fields: [bannerId], references: [id], onDelete: Cascade)
+
+  @@index([bannerId])
+  @@index([eventType])
+  @@index([servedAt])
+  @@index([requestId])
+  @@index([placement])
+  @@index([clientId])
+}
+
+model BannerFeedback {
+  id          String     @id @default(auto()) @map("_id") @db.ObjectId
+  createdAt   DateTime   @default(now())
+
+  bannerId    String     @db.ObjectId
+  banner      Banner     @relation(fields: [bannerId], references: [id], onDelete: Cascade)
+
+  feedbackType String    // 'hide' | 'irrelevant' | 'report' | future
+  placement    String?   // sidebar_a | top_banner etc.
+
+  visitorId    String?   // from client (required on FE)
+  email        String?  
+
+  // Optional context fields:
+  pageSlug     String?
+  userId       String?
+  sessionId    String?
+  deviceType   DeviceType?  @default(UNKNOWN)
+  ip           String?
+  userAgent    String?
+
+  message      String?   // optional free text for future use
+
+  @@index([bannerId])
+  @@index([visitorId])
+  @@index([feedbackType])
+  @@index([placement])
+  @@index([createdAt])
+}
